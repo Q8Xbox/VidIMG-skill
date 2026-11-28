@@ -32,6 +32,8 @@ BUILT_IN = {
     "model:anime cugan-pro": 20.0,
     "model:anime janai-sd": 23.0,       # one 8 s SD cut at x2 (2026-11-23): a first figure, replaced by timed runs
     "model:anime janai-hd": 28.0,       # one 6 s 1440x1080 cut at x2
+    "model:anime anisd": 100.0,         # 6 s 720x480 cuts at x2 in 62 s, a 720x576 one in 112 s (2026-11-28)
+    "model:anime anisd-ac": 100.0,
     "model:free general-v3": 8.0,       # one whole 1080p video at its own size
     "model:free realesrnet": 0.45,      # megapixels READ per second (0.47 fps at 1280x720)
     "model:free bsrnet": 0.45,
@@ -51,6 +53,7 @@ FIXED = {"previews": 90.0, "check": 150.0, "rebuild_ghosts": 480.0}      # secon
 SLOW_INPUT_MODELS = ("free realesrnet", "free bsrnet")                  # rated by what they read, not what they write
 LABELS = {"esrgan-v3": "anime esrgan-v3", "cugan": "anime cugan", "cugan-pro": "anime cugan-pro",
           "janai-sd": "anime janai-sd", "janai-hd": "anime janai-hd",
+          "anisd": "anime anisd", "anisd-ac": "anime anisd-ac",
           "general-v3": "free general-v3", "realesrnet": "free realesrnet", "bsrnet": "free bsrnet"}
 SPREAD = 0.3                            # the range given around the estimate
 

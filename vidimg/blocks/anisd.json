@@ -1,0 +1,20 @@
+{
+ "name": "anisd",
+ "kind": "model",
+ "engine": "builtin",
+ "runner": "onnx",
+ "needs": [
+  "drawn_faces"
+ ],
+ "what": "AniSD (RealPLKSR, ONNX): the gentlest anime model: cleans compression and firms lines a little, adds the least of all",
+ "when": "old SD cartoons when the look of the source must change as little as possible; slow (about four times janai-sd); personal use only (CC BY-NC)",
+ "spec": {
+  "model": "anisd_realplksr_140k",
+  "scales": [
+   1,
+   2
+  ],
+  "label": "anime anisd"
+ },
+ "version": 1
+}

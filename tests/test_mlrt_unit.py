@@ -122,12 +122,15 @@ def test_downloaded_models_are_pinned_and_described():
     from vidimg import library
     blocks = library.load()[0]
     got = mlrt_install.downloads()
-    assert set(got) == {"animejanai_sd_v1beta34", "animejanai_hd_v3_1_balanced"}
+    assert set(got) == {"animejanai_sd_v1beta34", "animejanai_hd_v3_1_balanced", "anisd_realplksr_140k",
+                        "anisd_ac_realplksr_127500"}
     for key, d in got.items():
-        assert d["url"].startswith("https://raw.githubusercontent.com/the-database/mpv-AnimeJaNai/")
-        assert "/main/" not in d["url"] and d["url"].endswith(".onnx")           # a commit, not a moving branch
+        # a commit or a release file, not a moving branch
+        assert d["url"].startswith(("https://raw.githubusercontent.com/the-database/mpv-AnimeJaNai/",
+                                    "https://github.com/Sirosky/Upscale-Hub/releases/download/"))
+        assert "/main/" not in d["url"] and d["url"].endswith(".onnx")
         assert len(d["sha256"]) == 64 and d["size"] > 0 and d["scale"] == 2 and "NC" in d["license"]
-    for name in ("janai-sd", "janai-hd"):
+    for name in ("janai-sd", "janai-hd", "anisd", "anisd-ac"):
         b = blocks[name]
         assert b.kind == "model" and b.runner == "onnx" and "drawn_faces" in b.needs
         assert b.spec["model"] in got and b.spec["scales"] == [1, 2] and b.spec["label"] == f"anime {name}"

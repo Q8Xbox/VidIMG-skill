@@ -154,13 +154,15 @@ def plan_candidates(p: probe.VideoProfile, scale: float | None = None, content: 
 
 
 # models that only run when they are named: they are never part of the order that follows a pick
-ON_REQUEST = ("anime cugan-pro", "anime janai-sd", "anime janai-hd")
+ON_REQUEST = ("anime cugan-pro", "anime janai-sd", "anime janai-hd", "anime anisd", "anime anisd-ac")
 
 
 def _janai(height: int) -> list:
-    """The two ONNX-only anime models as candidates at this output height (vs-mlrt; x2, or x2 scaled back)."""
+    """The ONNX-only anime models as candidates at this output height (vs-mlrt; x2, or x2 scaled back)."""
     return [("anime janai-sd", lambda: [free_sr.FreeSR(model="animejanai_sd_v1beta34", height=height, engine="mlrt")]),
-            ("anime janai-hd", lambda: [free_sr.FreeSR(model="animejanai_hd_v3_1_balanced", height=height, engine="mlrt")])]
+            ("anime janai-hd", lambda: [free_sr.FreeSR(model="animejanai_hd_v3_1_balanced", height=height, engine="mlrt")]),
+            ("anime anisd", lambda: [free_sr.FreeSR(model="anisd_realplksr_140k", height=height, engine="mlrt")]),
+            ("anime anisd-ac", lambda: [free_sr.FreeSR(model="anisd_ac_realplksr_127500", height=height, engine="mlrt")])]
 
 
 # Measured facts per model, for model_guide (Claude chooses from these and the frames sheet). Numbers: cartoon
@@ -190,6 +192,17 @@ MODEL_FACTS = {
                          "(anime-v3) and 0.974 (cugan), which drew hard stripes into fine lines",
                  "weak": "on SD sources it changes almost nothing (a high score there means it did little); seen on "
                          "seconds, not episodes; x2 or own size only; CC BY-NC-SA, personal use"},
+    "anisd": {"for": "anime", "speed": "slow for an anime model (vs-mlrt; about four times janai-sd on SD cuts)",
+              "good": "on five cuts of four old SD owner cartoons (2026-11-28) the closest to the source of all anime "
+                      "models: colour change 1.4-2.7, added detail about 1 against 3-6 (janai-sd) and 4-9 (anime-v3); "
+                      "compression cleaned, paint kept",
+              "weak": "the mildest look: lines barely firmer, softer than janai-sd and anime-v3 (VMAF 90.6-99.9); seen on "
+                      "seconds, not episodes; x2 or own size only; CC BY-NC, personal use"},
+    "anisd-ac": {"for": "anime", "speed": "slow for an anime model (vs-mlrt; about four times janai-sd on SD cuts)",
+                 "good": "anisd trained for compression, halos and dot crawl: a little cleaner than anisd on the same "
+                         "five cuts, added detail 1.1-1.8",
+                 "weak": "as mild as anisd and as slow; seen on seconds, not episodes; x2 or own size only; CC BY-NC, "
+                         "personal use"},
     "general-v3": {"for": "both", "speed": "about 7.8 fps at 720p",
                    "good": "fast; highest VMAF on cartoon ground truth (82.4) and real segments (89.4); fine without "
                            "faces and for long videos",
