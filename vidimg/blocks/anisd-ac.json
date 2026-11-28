@@ -1,0 +1,20 @@
+{
+ "name": "anisd-ac",
+ "kind": "model",
+ "engine": "builtin",
+ "runner": "onnx",
+ "needs": [
+  "drawn_faces"
+ ],
+ "what": "AniSD AC (RealPLKSR, ONNX): like anisd, trained for compression, halos and dot crawl; a little cleaner",
+ "when": "old SD cartoons with visible compression or halos, when a gentle result is wanted; slow (about four times janai-sd); personal use only (CC BY-NC)",
+ "spec": {
+  "model": "anisd_ac_realplksr_127500",
+  "scales": [
+   1,
+   2
+  ],
+  "label": "anime anisd-ac"
+ },
+ "version": 1
+}

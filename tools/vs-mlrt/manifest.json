@@ -25,7 +25,7 @@
   "bsrnet_x4",
   "general_x4v3"
  ],
- "downloads_comment": "Models that exist as ONNX only and are downloaded as they are, SHA-256 pinned, from a fixed commit of their project. half: the file takes and returns half-float frames. Their licence is not VidIMG's: CC BY-NC-SA 4.0 means personal, non-commercial use; the files are fetched to the user's machine and never shipped with VidIMG.",
+ "downloads_comment": "Models that exist as ONNX only and are downloaded as they are, SHA-256 pinned, from a fixed commit of their project. half: the file takes and returns half-float frames. Their licence is not VidIMG's: CC BY-NC-SA 4.0 and CC BY-NC 4.0 mean personal, non-commercial use; the files are fetched to the user's machine and never shipped with VidIMG.",
  "downloads": {
   "animejanai_sd_v1beta34": {
    "url": "https://raw.githubusercontent.com/the-database/mpv-AnimeJaNai/602438999ebde8e10ae1364881678bd4980957d4/BuildMpvUpscale2xAnimeJaNai/mpv-upscale-2x_animejanai/animejanai/onnx/2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo.onnx",
@@ -44,6 +44,24 @@
    "half": true,
    "project": "the-database/mpv-AnimeJaNai",
    "license": "CC BY-NC-SA 4.0 (non-commercial)"
+  },
+  "anisd_realplksr_140k": {
+   "url": "https://github.com/Sirosky/Upscale-Hub/releases/download/AniSD-RealPLKSR/2x_AniSD_RealPLKSR_140K_fp32_FO_dynamic.onnx",
+   "size": 29764466,
+   "sha256": "aa1fe3b266d75d215ddd7b86ed8069f3a431438a6e662d740b99829c3f5b09c6",
+   "scale": 2,
+   "half": false,
+   "project": "Sirosky/Upscale-Hub",
+   "license": "CC BY-NC 4.0 (non-commercial)"
+  },
+  "anisd_ac_realplksr_127500": {
+   "url": "https://github.com/Sirosky/Upscale-Hub/releases/download/AniSD-RealPLKSR/2x_AniSD_AC_RealPLKSR_127500_fp32_FO_dynamic.onnx",
+   "size": 29764466,
+   "sha256": "54ec05623943afedbb6942ce9b3b58f845ffa46dfedebdf9b74fb37e0f5ea311",
+   "scale": 2,
+   "half": false,
+   "project": "Sirosky/Upscale-Hub",
+   "license": "CC BY-NC 4.0 (non-commercial)"
   }
  }
 }

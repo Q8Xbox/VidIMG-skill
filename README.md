@@ -88,6 +88,11 @@ input (odd file names, rotated photos, non-Latin paths) no longer stops a run. W
     (sharp lines, painted backgrounds kept) and `janai-hd` for HD sources. They run on the vs-mlrt engine and are
     downloaded on first use from their project (3 MB, checksum pinned). Their licence is CC BY-NC-SA 4.0:
     personal, non-commercial use.
+  - **AniSD models.** Two gentle anime models for old SD cartoons, `anisd` and `anisd-ac` (the second trained
+    for compression, halos and dot crawl). On five cuts of four owner samples they changed the picture the least
+    of all anime models (compression cleaned, lines barely firmer) and took about four times as long as
+    `janai-sd`. Named on request only; downloaded on first use (28 MB each, checksum pinned). Their licence is
+    CC BY-NC 4.0: personal, non-commercial use.
   - **Comparison clips.** Every delivered video gets a short clip of a few moments with the source and the
     result playing side by side and in step, and a second file with frames made again gets one that plays those
     places four times slower. Stills cannot show flicker, ghosts or a torn frame. The clips are in the report.
