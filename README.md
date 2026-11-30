@@ -58,6 +58,10 @@ input (odd file names, rotated photos, non-Latin paths) no longer stops a run. W
   BT.601 and turned skin towards pink. The conversions to and from the model's RGB are rounded: FFmpeg's default
   truncates and left every frame 1.1 to 1.5 levels of 255 darker. The way back uses zscale when the installed
   FFmpeg has it (0.01 from exact); without it the result is about 0.3 levels brighter than the source.
+- **Colour kept through the steps after the model:** raw frames piped to FFmpeg carry no colour tag, and FFmpeg 8
+  read them as BT.601 and converted them to the BT.709 tag of the output. Texture return and
+  preview cuts from a pre-pass were shifted by it (3 and 5 levels of 255 in their tests). The frames are now
+  tagged before encoding, and tests with known colours hold both within 0.3 levels.
 - **Automatic flow:** `survey_media` → `decide_plan` → `run_plan` (CLI `auto`, `run-plan`): give it any mix of
   photos, videos and series folders. It sorts and analyses everything, fills in a decision per item (content,
   model, scale, texture) with reasons, and shows all videos on a few contact sheets so Claude confirms "drawn or
@@ -166,6 +170,8 @@ input (odd file names, rotated photos, non-Latin paths) no longer stops a run. W
     one bad stretch fails the result even when the average looks fine.
   - It reports moved frame times (`timing`, a warning) and flicker that only shows in some samples.
   - Interpolated results are compared on the source frames they kept.
+  - When the video stream stores no duration of its own, the picture is measured from its counted frames, so an
+    audio track slightly longer than the picture no longer fails an unchanged frame count.
 - **Long runs:** every checkpoint remembers what made it. A rerun with another model, scale, encoder or source
   renders again instead of mixing old and new pieces; two files with the same name get separate work folders.
   When an encoder dies or goes silent the run ends with an error instead of hanging and holding the GPU. After a
@@ -255,7 +261,7 @@ marker, so a later survey of a parent folder does not take its work files for yo
 ## Tests
 
 ```bash
-python -m pytest            # about 330 tests: under a minute without FFmpeg, about four minutes with it
+python -m pytest            # about 340 tests: under a minute without FFmpeg, about four minutes with it
 ```
 
 No GPU, models, FFmpeg or media files are needed: the engines are replaced by stubs. With FFmpeg on the path a
@@ -270,6 +276,9 @@ skip without them.
 - **HD footage that needs a pre-pass** (interlaced or telecined HD): by the rule above the open models
   now read it with the HD colour matrix, but no such footage has been run since. The Video2X anime models go
   through another path, which has not been checked on it either.
+- **Results made before the colour fix of 2026-12-01** (BT.709 output, with texture return, under FFmpeg 8) may be
+  slightly off in brightness and colour; run them again to correct it. The fix was checked on a short cut and in
+  tests, not yet on a whole chunked episode.
 - **Several newer guard limits are chosen values, not calibrated ones:** the sampling density, the flicker and
   timing limits, and the calibration ranges. They behaved correctly on the owner's samples.
 - **`.heic` photos** are not supported; convert them first.
