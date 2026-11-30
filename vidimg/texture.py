@@ -130,13 +130,13 @@ def apply(base: Path, restored: Path, dst: Path, strength: float, encoder: str =
     exact = subprocess.run([media.ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries",
                             "stream=r_frame_rate", "-of", "csv=p=0", str(restored)], capture_output=True,
                            text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL).stdout.strip() or f"{ri['fps']:g}"
-    tags = [x for k, opt in (("color_space", "-colorspace"), ("color_range", "-color_range"),
-                             ("color_primaries", "-color_primaries"), ("color_transfer", "-color_trc"))
-            if so.get(k) and so[k] not in ("unknown", "reserved") for x in (opt, so[k])]
+    # the raw pipe carries no colour tags: ffmpeg 8 took it for BT.601 and CONVERTED it to a BT.709 output tag
+    # (measured: luma +2.1 levels, Cb -1.2). Saying what the pipe holds leaves the planes as they are.
+    says, tags = media.colour_args({k: so[k] for k in media.COLOUR_KEYS if so.get(k) and so[k] not in ("unknown", "reserved")})
     sar = so.get("sample_aspect_ratio") or "1:1"
     enc = [ff, "-hide_banner", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p16le", "-s", f"{w}x{h}",
            "-r", exact, "-i", "pipe:0", "-i", str(restored), "-map", "0:v:0", "-map", "1:a?", "-c:a", "copy",
-           "-vf", f"setsar={sar.replace(':', '/')}", *media.encoder_args(encoder), *tags, "-map_metadata", "1",
+           "-vf", f"{says}setsar={sar.replace(':', '/')}", *media.encoder_args(encoder), *tags, "-map_metadata", "1",
            "-metadata", f"comment=Restored with VidIMG; source texture returned (strength {strength:g})"]
     if dst.suffix.lower() in (".mp4", ".mov", ".m4v"):
         enc += ["-movflags", "+write_colr+faststart"]
