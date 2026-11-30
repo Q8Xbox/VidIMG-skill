@@ -1,9 +1,13 @@
 """Texture between the lines: the flat-area measure and texture return, on synthetic images (no video, no GPU)."""
 
+import shutil
+import subprocess
+
 import cv2
 import numpy as np
+import pytest
 
-from vidimg import config, media, texture
+from vidimg import config, media, pipeline_video, texture
 from vidimg.adapters import video2x
 
 
@@ -73,3 +77,48 @@ def test_encoders_and_default():
     assert media.CPU_FALLBACK["lossless"][media.CPU_FALLBACK["lossless"].index("-qp") + 1] == "0"
     assert "lossless" in video2x.ENCODER_TO_CODEC and "lossless" in video2x.NVENC_CODEC
     assert 0 <= config.TEXTURE_STRENGTH <= 1
+
+
+# ----------------------------------------------------------------------------- colours stay as they are
+FFMPEG = shutil.which("ffmpeg")
+needs_ffmpeg = pytest.mark.skipif(not (FFMPEG and shutil.which("ffprobe")), reason="ffmpeg is not installed")
+BT709 = {"color_space": "bt709", "color_range": "tv"}
+
+
+def _clip(path, size, tagged=True):
+    """A short coloured clip with known planes (Y 100, Cb 90, Cr 160); tagged BT.709 or with no tags at all."""
+    says, tags = media.colour_args(BT709) if tagged else ("", [])
+    w, h = size
+    raw = (bytes([100]) * (w * h) + bytes([90]) * (w * h // 4) + bytes([160]) * (w * h // 4)) * 5
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-r", "25",
+                    "-i", "-", "-vf", f"{says}null", "-c:v", "ffv1", *tags, str(path)], input=raw, check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return path
+
+
+def _planes(path) -> list[float]:
+    i = media.probe(path)
+    b = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-pix_fmt", "yuv420p16le", "-f", "rawvideo", "-"],
+                       stdout=subprocess.PIPE, check=True, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL).stdout
+    n = i["width"] * i["height"]
+    a = np.frombuffer(b, "<u2").reshape(-1, n * 3 // 2) / 256
+    return [float(a[:, :n].mean()), float(a[:, n:n + n // 4].mean()), float(a[:, n + n // 4:].mean())]
+
+
+@needs_ffmpeg
+def test_texture_return_does_not_move_the_colours_of_a_bt709_result(tmp_path):
+    base = _clip(tmp_path / "base.mkv", (320, 240))
+    restored = _clip(tmp_path / "restored.mkv", (640, 480))
+    r = texture.apply(base, restored, tmp_path / "out.mkv", 1.0, encoder="lossless")
+    assert r.ok, r.error
+    assert np.abs(np.subtract(_planes(tmp_path / "out.mkv"), _planes(restored))).max() < 0.3
+    assert texture._probe_stream(tmp_path / "out.mkv")["color_space"] == "bt709"
+
+
+@needs_ffmpeg
+def test_a_cut_from_an_untagged_prepass_keeps_its_colours(tmp_path):
+    nut = _clip(tmp_path / "pre.nut", (320, 240), tagged=False)
+    media.write_colour_sidecar(nut, BT709)
+    pipeline_video._cut(nut, 0.0, 1.0, tmp_path / "cut.mkv")
+    assert np.abs(np.subtract(_planes(tmp_path / "cut.mkv"), _planes(nut))).max() < 0.3
+    assert texture._probe_stream(tmp_path / "cut.mkv")["color_space"] == "bt709"
