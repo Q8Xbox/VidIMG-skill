@@ -53,6 +53,7 @@ KEYS = {"faces", "steps", "models", "model_strict", "scale", "texture", "interpo
 REBUILD_MAX = 500               # frames one recipe may name: more than that is not "a few damaged frames"
 KIND = re.compile(r"^k[1-9]\d?$")
 INTERPOLATE = (2, 3, 4)
+X2_MODELS = {"janai-sd", "janai-hd", "anisd", "anisd-ac"}       # x2, or x2 scaled back
 ANIME_MODELS = {"esrgan-v3", "cugan", "cugan-pro", "janai-sd", "janai-hd", "anisd", "anisd-ac"}
 
 
@@ -300,6 +301,8 @@ def from_decision(d: dict, flags: list[str] | set[str]) -> dict:
     model = d.get("model")
     if faces == "real" and model in ANIME_MODELS:
         model = None                                   # an anime model picked before the content was called real
+    if model in X2_MODELS and not d.get("model_strict") and d.get("scale") not in (None, 1, 2):
+        model = None                                   # picked from the guide before this size was asked for
     return {"faces": faces, "steps": steps, "models": [model] if model in config.VIDEO_MODEL_CHOICES else [],
             "model_strict": bool(d.get("model_strict")), "scale": d.get("scale"), "texture": d.get("texture"),
             "interpolate": None, "rebuild_ghosts": False, "per_kind": {}, "rebuild_damaged": []}

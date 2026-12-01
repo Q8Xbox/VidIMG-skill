@@ -207,7 +207,9 @@ When VidIMG is installed as a plugin, the commands start with the `vidimg:` pref
    which is one image showing 6 shots from the video.
 2. **Decide the content type from the frame sheet.** Is it **animation/cartoon** or **real footage**? This is the most important decision in
    the whole process:
-   - **Cartoon** (`content='anime'`): Video2X is used with the Real-ESRGAN anime-v3 model first, then Real-CUGAN, then general-v3.
+   - **Cartoon** (`content='anime'`): For SD cartoons enlarged x2, `janai-sd` is tried first where vs-mlrt is installed (personal,
+     non-commercial use only). Otherwise, and when the guard rejects it, Video2X is used with the Real-ESRGAN anime-v3 model, then
+     Real-CUGAN, then general-v3.
    - **Real footage** (`content='real'`): The faithful models RealESRNet and BSRNet are used, or the fast general-v3 for long videos.
    - **Why not leave this decision to automatic detection?** Because automatic detection makes mistakes on old, compressed cartoons and takes drawn faces
      for real faces. And anime models distort real faces, so the safety hook blocks them on any content that has not been declared a cartoon.

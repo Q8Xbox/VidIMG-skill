@@ -23,14 +23,14 @@ import json
 from pathlib import Path
 from statistics import median
 
-from . import cases
+from . import cases, mlrt_install
 
 # megapixel-frames per second, per stage (see the module text). For the model: megapixels the model WRITES.
 BUILT_IN = {
     "model:anime esrgan-v3": 26.0,      # 24-31 measured on four whole videos (SD x2, and 1440x1080 at its own size)
     "model:anime cugan": 20.0,          # not timed on a whole video yet; a little slower than anime-v3 on previews
     "model:anime cugan-pro": 20.0,
-    "model:anime janai-sd": 23.0,       # one 8 s SD cut at x2 (2026-11-23): a first figure, replaced by timed runs
+    "model:anime janai-sd": 20.0,       # 24 min of 720x480 at x2 in about 40 min, twice (2026-11-23, 2026-12-01)
     "model:anime janai-hd": 28.0,       # one 6 s 1440x1080 cut at x2
     "model:anime anisd": 100.0,         # 6 s 720x480 cuts at x2 in 62 s, a 720x576 one in 112 s (2026-11-28)
     "model:anime anisd-ac": 100.0,
@@ -73,7 +73,8 @@ def first_model(recipe: dict, frames: int, width: int, height: int) -> str:
     if recipe.get("models"):
         return LABELS.get(recipe["models"][0], recipe["models"][0])
     if recipe.get("faces") == "drawn":
-        return "anime esrgan-v3"
+        first = mlrt_install.sd_cartoon_first(height, out_size(width, height, recipe)[2])
+        return "anime janai-sd" if first else "anime esrgan-v3"
     hours = frames * width * height / 1e6 / BUILT_IN["model:free realesrnet"] / 3600
     return "free realesrnet" if hours <= 3.0 else "free general-v3"
 
