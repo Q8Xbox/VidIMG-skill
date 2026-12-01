@@ -51,12 +51,14 @@ def _ffmpeg() -> str:
     return media.ffmpeg()
 
 
-def _frames_by_index(path: Path, indices: list[int], folder: Path, tag: str, pre_vf: str | None = None) -> dict[int, Path]:
+def _frames_by_index(path: Path, indices: list[int], folder: Path, tag: str, pre_vf: str | None = None,
+                     post_vf: str | None = None) -> dict[int, Path]:
     """Extract exact frames by decode index in one pass (timestamp seeking misaligns source and
     output, and image2 output duplicates frames of VFR files unless passthrough is used)."""
     expr = "+".join(f"eq(n\\,{i})" for i in sorted(set(indices)))
     pattern = folder / f"{tag}_%04d.png"
-    media.run_quiet([_ffmpeg(), "-hide_banner", "-loglevel", "error", "-i", str(path), "-vf", (f"{pre_vf}," if pre_vf else "") + f"select='{expr}'",
+    media.run_quiet([_ffmpeg(), "-hide_banner", "-loglevel", "error", "-i", str(path), "-vf", (f"{pre_vf}," if pre_vf else "") + f"select='{expr}'"
+                     + (f",{post_vf}" if post_vf else ""),
                      "-fps_mode", "passthrough", "-y", str(pattern)], timeout=3600)
     files = sorted(folder.glob(f"{tag}_*.png"))
     return dict(zip(sorted(set(indices)), files))
@@ -64,6 +66,40 @@ def _frames_by_index(path: Path, indices: list[int], folder: Path, tag: str, pre
 
 CUT_SHIFT = 6
 INTERP_SEARCH = 60      # source frames searched for one that survives unchanged in an interpolated output
+
+
+COLOUR_TAG_MARGIN = 0.1     # levels: below this the two readings of a stream without a tag look the same
+
+
+def _colour_tag_gate(src: Path, dst: Path, a: dict, b: dict, pairs: list[tuple[int, int]], folder: Path,
+                     src_vf: str | None = None) -> Gate | None:
+    """An output without a matrix tag whose size makes players read it with another matrix than the source (an SD
+    source without a tag enlarged to 720 lines or more). ffmpeg reads both as BT.601, so the colour gate cannot see
+    it. Fails when the output only matches the source read with the SOURCE's matrix: the tag that says so is missing.
+    Decoded again with each matrix: undoing a reading on 8-bit RGB loses the saturated colours it clipped."""
+    if not a.get("height") or not b.get("height") or media.colour_space(dst, b) or not pairs:
+        return None
+    ms = media.matrix_of(media.colour_space(src, a), a["height"])
+    md = media.matrix_of(None, b["height"])
+    if ms == md:
+        return None
+    w = min(320, a["width"])
+    h = max(2, round(a["height"] * w / a["width"]))
+
+    def read(path: Path, idx: list[int], matrix: str, tag: str, pre: str | None = None) -> dict:
+        got = _frames_by_index(path, idx, folder, tag, pre, post_vf=f"scale={w}:{h}:flags=area+accurate_rnd+full_chroma_int:"
+                               f"in_color_matrix={matrix}:out_range=full,format=rgb24")
+        return {i: imgfile.imread(str(f)).astype(np.float64) for i, f in got.items()}
+
+    si, di = [x for x, _ in pairs], [y for _, y in pairs]
+    ref, player, kept = read(src, si, ms, "ct_s", src_vf), read(dst, di, md, "ct_p"), read(dst, di, ms, "ct_k")
+    both = [(x, y) for x, y in pairs if x in ref and y in player and y in kept]
+    if not both:
+        return None
+    p, k = (float(np.mean([np.abs(d[y] - ref[x]).mean() for x, y in both])) for d in (player, kept))
+    return Gate("colour_tag", "fail" if p - k > COLOUR_TAG_MARGIN else "pass", round(p - k, 2), COLOUR_TAG_MARGIN,
+                f"no colour tag: players read it as {md}, the source as {ms}; difference to the source {p:.2f} levels "
+                f"as players read it, {k:.2f} with the source's matrix")
 
 
 def _is_cut(a: np.ndarray, b: np.ndarray) -> bool:
@@ -335,6 +371,10 @@ def verify_video(src: Path, dst: Path, *, samples: int | None = None, vmaf_secon
             if s0p and s1p and d0p and d1p:
                 sf += [s0p, s1p]
                 df += [d0p, d1p]
+        tag_gate = _colour_tag_gate(src, dst, a, b, [(x, round(x * ratio) if interpolated else x) for x in chosen], t,
+                                    src_vf)
+        if tag_gate:
+            gates.append(tag_gate)
         flat_up: list[float] = []
         for i in range(0, min(len(sf), len(df)) - 1, 2):
             # Interlaced sources: Dione reconstructs moving frames from both fields with motion
@@ -440,6 +480,7 @@ def verify_video(src: Path, dst: Path, *, samples: int | None = None, vmaf_secon
     extra = {"flicker": "added temporal flicker: prefer a non-GAN model (RealESRNet/BSRNet) or no enhancement here",
              "av_sync": "video/audio start offset changed: remux with media.fix_av_offset (no re-encode needed)",
              "aspect": "display aspect changed (pixel aspect lost): remux with media.fix_aspect (no re-encode needed)",
+             "colour_tag": "colour tag missing: remux with media.fix_colour_matrix (no re-encode needed)",
              "vmaf": "the output drifted from the source: lower enhancement strength or raise blend",
              "coverage": "too few frames could be compared: the result cannot be confirmed, the original stays",
              "frames": "frame count changed: check interpolation/duplicate removal settings",

@@ -190,7 +190,7 @@ a { color:var(--accent); } ul { margin:6px 0; padding-left:22px; } li { margin:4
 """
 
 FACE_GATES = ("identity", "landmarks", "face_backprojection", "eye_color")
-STRUCTURE_GATES = ("frames", "duration", "timestamps", "audio", "av_sync", "aspect")
+STRUCTURE_GATES = ("frames", "duration", "timestamps", "audio", "av_sync", "aspect", "colour_tag")
 
 
 def _e(x) -> str:

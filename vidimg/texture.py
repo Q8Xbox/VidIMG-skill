@@ -90,12 +90,7 @@ def _probe_stream(path: Path) -> dict:
     return (json.loads(r.stdout or "{}").get("streams") or [{}])[0]
 
 
-def _matrix(name: str | None, height: int) -> str:
-    if name in ("bt709",):
-        return "bt709"
-    if name in ("bt470bg", "smpte170m", "bt601"):
-        return "bt601"
-    return "bt709" if height >= 720 else "bt601"
+_matrix = media.matrix_of
 
 
 def apply(base: Path, restored: Path, dst: Path, strength: float, encoder: str = "hevc10", *, workers: int = 6,

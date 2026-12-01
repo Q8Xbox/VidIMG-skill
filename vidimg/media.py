@@ -114,7 +114,7 @@ def probe(path: Path, exact: bool = False) -> dict:
         "width": v.get("width"), "height": v.get("height"), "fps": round(fps, 4), "frames": frames,
         "duration": duration, "codec": v.get("codec_name"), "pix_fmt": v.get("pix_fmt"),
         "field_order": v.get("field_order"), "color_primaries": v.get("color_primaries"),
-        "color_transfer": v.get("color_transfer"),
+        "color_transfer": v.get("color_transfer"), "color_space": v.get("color_space"),
         "audio_streams": sum(1 for s in streams if s.get("codec_type") == "audio"),
         "audio_codecs": [s.get("codec_name") for s in streams if s.get("codec_type") == "audio"],
         "subtitle_codecs": [s.get("codec_name") for s in streams if s.get("codec_type") == "subtitle"],
@@ -283,6 +283,61 @@ def colour_hint(path: Path) -> dict:
         except ValueError:
             return {}
     return {}
+
+
+def matrix_of(name: str | None, height: int) -> str:
+    """The matrix a player reads a stream with: its own tag when it has one; without a tag BT.709 from 720 lines up,
+    BT.601 below."""
+    if name in ("bt709",):
+        return "bt709"
+    if name in ("bt470bg", "smpte170m", "bt601"):
+        return "bt601"
+    return "bt709" if height >= 720 else "bt601"
+
+
+def colour_space(path: Path, info: dict) -> str | None:
+    """The matrix tag of a stream (a sidecar's when the container cannot store it), None when there is none."""
+    tag = colour_hint(path).get("color_space") or info.get("color_space")
+    return None if tag in ("unknown", "reserved") else tag
+
+
+def fix_colour_matrix(src: Path, dst: Path) -> str | None:
+    """Give an untagged `dst` whose pixels are still in `src`'s matrix (Video2X keeps the planes' matrix) the tag that
+    says so (no loss: the stream's own header). Needed because size decides for a stream without a tag:
+    an untagged 640x480 source enlarged to 1280x960 is read as BT.709 by players while its pixels are BT.601 (red and
+    green 2 to 4 levels higher on three test clips, 2026-12-01)."""
+    a, b = probe(src), probe(dst)
+    if not a.get("height") or not b.get("height") or colour_space(dst, b):
+        return None
+    tag = colour_space(src, a)
+    if not tag:
+        want = matrix_of(None, a["height"])
+        if want == matrix_of(None, b["height"]):
+            return None                                     # without a tag both are read the same way
+        tag = "bt709" if want == "bt709" else "bt470bg"
+    code = {"bt709": 1, "bt470bg": 5, "smpte170m": 6, "smpte240m": 7, "bt2020nc": 9, "bt2020c": 10}.get(tag)
+    how = None
+    if b["codec"] in ("h264", "hevc") and code is not None:
+        how = ["-c", "copy", "-bsf:v", f"{b['codec']}_metadata=matrix_coefficients={code}"]
+    elif b["codec"] == "prores" and tag in ("bt709", "bt470bg", "smpte170m"):
+        how = ["-c", "copy", "-bsf:v", f"prores_metadata=colorspace={'bt709' if tag == 'bt709' else 'smpte170m'}"]
+    elif b["codec"] == "ffv1":
+        # no header filter for FFV1 (the previews): its samples written again, without loss, under the tag
+        how = ["-c", "copy", "-vf", f"setparams=colorspace={tag}", "-c:v", "ffv1", "-level", "3", "-pix_fmt", b["pix_fmt"],
+               "-fps_mode", "passthrough"]
+    if how is None:
+        return f"colour tag {tag} could not be written ({b['codec']})"
+    tmp = dst.with_name(dst.stem + ".colour" + dst.suffix)
+    args = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(dst), "-map", "0",
+            "-map_metadata", "0", *how, "-colorspace", tag]        # the container's own tag too, where it has one
+    if dst.suffix.lower() in (".mp4", ".mov", ".m4v"):
+        args += ["-movflags", "+write_colr+faststart"]
+    cp = subprocess.run([*args, str(tmp)], capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+    if cp.returncode != 0 or not tmp.exists():
+        tmp.unlink(missing_ok=True)
+        return "colour tag could not be written: " + cp.stderr.strip()[-200:]
+    tmp.replace(dst)
+    return f"colour tag {tag} written" + ("" if colour_space(src, a) else " (what the source is read as without one)")
 
 
 def colour_args(colour: dict) -> tuple[str, list[str]]:
