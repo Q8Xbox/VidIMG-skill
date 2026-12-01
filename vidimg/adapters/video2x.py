@@ -164,7 +164,8 @@ def run_stage(src: Path, dst: Path, st: AnimeSR, encoder: str = "hevc10", **_) -
     if tmp is not None:
         tmp.unlink(missing_ok=True)
     if r.ok:
-        notes = [n for n in (_fix_timestamps(src, dst), _restore_tail(src, dst, codec, pix, extra)) if n]
+        notes = [n for n in (_fix_timestamps(src, dst), _restore_tail(src, dst, codec, pix, extra),
+                             media.fix_colour_matrix(src, dst)) if n]
         if notes:
             r.details = {**(r.details or {}), "repairs": notes}
         # a file that ends early is not a result: Video2X can stop short and still leave a playable file, which

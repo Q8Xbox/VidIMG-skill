@@ -1268,6 +1268,10 @@ def run_crop(base: Path, work: Path, p: probe.VideoProfile, log=print) -> tuple[
     if not info["ok"]:
         info["skipped"] = f"the crop failed: {info['error']}"
         return None, info
+    was = media.matrix_of(None, bi["height"])
+    if (colour or {}).get("color_space") in (None, "", "unknown", "reserved") and was != media.matrix_of(None, h):
+        # no tag, and without its bars the picture would be read as the other size class (720 -> 704 lines)
+        colour = {**(colour or {}), "color_space": "bt709" if was == "bt709" else "bt470bg"}
     info["colour"] = media.write_colour_sidecar(dst, colour) if colour else {}
     info["av_sync"] = media.fix_av_offset(base, dst)
     rep_ = verify_crop(base, dst, crop=crop)
