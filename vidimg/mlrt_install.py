@@ -68,6 +68,16 @@ def available(model: str | None = None) -> tuple[bool, str]:
     return True, "ok"
 
 
+SD_CARTOON = "animejanai_sd_v1beta34"      # the model SD cartoons get first when enlarged x2
+SD_LINES = 576
+
+
+def sd_cartoon_first(height: int | None, scale: float | None) -> bool:
+    """Is this model first in the usual order? SD drawings enlarged x2, where the engine is installed. Larger sizes
+    and other factors were not measured: they keep the Video2X order, which also follows when the guard rejects it."""
+    return bool(height and height <= SD_LINES and scale == 2 and available(SD_CARTOON)[0])
+
+
 def _unpack(archive: Path, dest: Path) -> None:
     tar = Path(r"C:\Windows\System32\tar.exe") if sys.platform == "win32" else Path(shutil.which("tar") or "tar")
     dest.mkdir(parents=True, exist_ok=True)

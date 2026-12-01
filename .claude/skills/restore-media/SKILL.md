@@ -110,8 +110,8 @@ DirectML on AMD or Intel GPUs) unless the person asks.
    deciding; choose only among recipes the guard passed. The analysis
    often reads old cartoons as real footage, so confirm `content` for every video and series item, and change the
    model when what you see calls for it (the item's `guide` gives the pick for either reading; realistic drawn
-   faces: `cugan-pro`; painted backgrounds that the usual models turn smooth: try `janai-sd` beside them, on HD
-   sources `janai-hd`, both new and for personal use only; when the source's look must change as little as
+   faces: `cugan-pro`; an SD cartoon at x2 gets `janai-sd` first (look at small faces: it draws them a little heavier), on HD
+   sources try `janai-hd`, both for personal use only; when the source's look must change as little as
    possible: `anisd` or `anisd-ac`, gentle and slow, personal use only). Add a short `reason`; it appears in the report. You decide; do not ask the person to choose.
    Ask them only about opt-in steps they did not mention and the survey shows are relevant: `deblur` when photos
    are soft, `mask_tape_noise` when `tape_advice` reports head-switching noise.
@@ -176,8 +176,9 @@ once with the analysis' own decisions) and `python "${CLAUDE_PLUGIN_ROOT}/vidimg
   source's own texture is put back there (lines untouched, nothing invented) and the file is encoded with x265
   grain tune. `texture=0` only when the person wants the model's clean look; lower it if returned compression
   noise bothers them.
-- **Anime / cartoons** (`content='anime'`, or detected with no real face): Video2X Real-ESRGAN anime-v3 first,
-  Real-CUGAN second, general-v3 third (cartoon ground truth, PLAN.md 3.7). Face gates are advisory on drawn faces.
+- **Anime / cartoons** (`content='anime'`, or detected with no real face): SD (up to 576 lines) at x2 gets
+  `janai-sd` first where vs-mlrt is installed (personal, non-commercial use: CC BY-NC-SA). Then, and everywhere
+  else, Video2X Real-ESRGAN anime-v3, Real-CUGAN second, general-v3 third (cartoon ground truth, PLAN.md 3.7). Face gates are advisory on drawn faces.
   Real-ESRGAN / Real-CUGAN anime models are never used on real faces (they distorted them in testing).
 - **Outputs** go to `VIDIMG_OUTPUT` (the owner's D:/VidIMG). Videos with subtitles, font attachments or PCM audio
   are written as MKV and keep those streams; lip sync (video/audio start offset) is restored and checked.

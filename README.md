@@ -88,10 +88,13 @@ input (odd file names, rotated photos, non-Latin paths) no longer stops a run. W
     a scene in fast movement are mixes of two pictures the file holds nowhere else: no neighbour can stand in
     for them, so the faithful file keeps them. On request (`rebuild_ghosts`) they are made again from their two
     neighbours by RIFE, in the second file only, with the count in the record.
-  - **AnimeJaNai models.** Two more anime models Claude can name in a recipe: `janai-sd` for old SD cartoons
-    (sharp lines, painted backgrounds kept) and `janai-hd` for HD sources. They run on the vs-mlrt engine and are
-    downloaded on first use from their project (3 MB, checksum pinned). Their licence is CC BY-NC-SA 4.0:
-    personal, non-commercial use.
+  - **AnimeJaNai models.** `janai-sd` is tried first when an SD cartoon (up to 576 lines) is enlarged x2 and the
+    vs-mlrt engine is installed; if the guard rejects it, or it cannot be downloaded, anime-v3 and the rest of the
+    usual order follow. On 168 damaged SD tiles whose originals are known it came closest to them (35.65 dB; plain
+    enlargement 34.28, anime-v3 33.65), on soft and sharp tiles alike. The damage was synthetic and the tiles came
+    from three series; one cartoon has been restored with it as a whole episode. `janai-hd`, for HD sources, is
+    used only when named. Both are downloaded on first use from their project (3 MB, checksum pinned). **Their
+    licence is CC BY-NC-SA 4.0: personal, non-commercial use.** For other uses name `esrgan-v3` with `--model`.
   - **AniSD models.** Two gentle anime models for old SD cartoons, `anisd` and `anisd-ac` (the second trained
     for compression, halos and dot crawl). On five cuts of four owner samples they changed the picture the least
     of all anime models (compression cleaned, lines barely firmer) and took about four times as long as

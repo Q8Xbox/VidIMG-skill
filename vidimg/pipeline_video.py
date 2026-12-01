@@ -28,7 +28,7 @@ from . import recipe as recipe_mod
 from .adapters import avisynth as avs
 from .adapters import free_sr, video2x
 from .adapters import vapoursynth as vsb
-from . import media
+from . import media, mlrt_install
 from .adapters import AdapterResult, mark_output, safe_output_dir
 from . import texture as texture_pass
 from .guard.video import (_ffmpeg, _frames_by_index, verify_chroma, verify_cleanup, verify_crop, verify_deblend,
@@ -141,20 +141,17 @@ def plan_candidates(p: probe.VideoProfile, scale: float | None = None, content: 
         return why, cands
     if model not in MODEL_CHOICES:
         raise ValueError(f"model must be one of {MODEL_CHOICES}")
+    usual = {c[0] for c in _plan_candidates(p, scale, content)[1]}      # a model on request never follows a pick
     picked = [c for c in cands if c[0].split(" ", 1)[1] == model]
     if not picked:
         if strict:
             return f"{why}; requested model {model} does not apply to this content", []
         return f"{why}; chosen model {model} does not apply to this content: approved order instead", \
-            [c for c in cands if c[0] not in ON_REQUEST]
+            [c for c in cands if c[0] in usual]
     if strict:
         return f"{why}; only {model} (requested)", picked
-    rest = [c for c in cands if c is not picked[0] and c[0] not in ON_REQUEST]
+    rest = [c for c in cands if c is not picked[0] and c[0] in usual]
     return f"{why}; {model} first (chosen from the analysis), then the approved order", picked + rest
-
-
-# models that only run when they are named: they are never part of the order that follows a pick
-ON_REQUEST = ("anime cugan-pro", "anime janai-sd", "anime janai-hd", "anime anisd", "anime anisd-ac")
 
 
 def _janai(height: int) -> list:
@@ -171,7 +168,8 @@ MODEL_FACTS = {
     "esrgan-v3": {"for": "anime", "speed": "fast (Video2X, GPU)",
                   "good": "cleanest line art on cartoons; all owner cartoon samples delivered with it (VMAF 94-98)",
                   "weak": "drawn realistic faces drift (identity 0.687 on a 1991 cartoon); smooths painted texture "
-                          "(texture return puts it back)"},
+                          "(texture return puts it back); on 168 damaged SD tiles with known originals (2026-12-01) the "
+                          "furthest from the original (33.65 dB; plain enlargement 34.28, janai-sd 35.65)"},
     "cugan": {"for": "anime", "speed": "fast (Video2X, GPU)",
               "good": "Real-CUGAN without denoise: similar to anime-v3, a little softer lines, keeps more of the source's "
                       "look",
@@ -180,11 +178,13 @@ MODEL_FACTS = {
                   "good": "line weight closest to the source; the only anime model that kept realistic drawn faces "
                           "(identity 0.799 vs 0.687)",
                   "weak": "less clean than anime-v3 on rough sources"},
-    "janai-sd": {"for": "anime", "speed": "fast (vs-mlrt, any DirectX 12 GPU; about 1.5x anime-v3 on one SD cut)",
+    "janai-sd": {"for": "anime", "speed": "fast (vs-mlrt, any DirectX 12 GPU; 24 min of SD at x2 in about 40 min)",
                  "good": "on short cuts of two old SD owner cartoons (2026-11-23) the sharpest lines with the paint and "
                          "grain of the backgrounds kept; VMAF 97.7 and 99.4 against 88.5 and 97.5 for anime-v3, and "
-                         "half its added texture",
-                 "weak": "an early beta, seen on seconds, not episodes; redraws thin lines the most (eyebrows and "
+                         "half its added texture; on 168 damaged SD tiles with known originals (2026-12-01) the closest "
+                         "(35.65 dB against 33.65 for anime-v3), on soft and sharp sources alike; one whole 24 min "
+                         "episode delivered (VMAF 95.6, colour 2.5 of 4). First for SD cartoons at x2",
+                 "weak": "an early beta, one whole episode so far; redraws thin lines the most (eyebrows and "
                          "mouths got heavier): compare it with try_recipes and look at faces; x2 or own size only; "
                          "CC BY-NC-SA, personal use"},
     "janai-hd": {"for": "anime", "speed": "fast (vs-mlrt, any DirectX 12 GPU)",
@@ -217,16 +217,20 @@ MODEL_FACTS = {
 }
 
 
-def _suggest(p: probe.VideoProfile, anime: bool, slow_h: float, fast_h: float) -> tuple[str, list[str]]:
+def _suggest(p: probe.VideoProfile, anime: bool, slow_h: float, fast_h: float, scale: float | None = None) -> tuple[str, list[str]]:
     reasons: list[str] = []
     if anime:
-        pick = "esrgan-v3"
-        reasons.append("cartoon/anime: anime-v3 gave the cleanest line art on every owner sample")
+        sd = mlrt_install.sd_cartoon_first(p.height, scale or (2 if p.height <= 720 else 1))
+        pick = "janai-sd" if sd else "esrgan-v3"
+        reasons.append("SD cartoon enlarged x2: janai-sd was the closest to the originals of the models compared; "
+                       "personal, non-commercial use only (CC BY-NC-SA); it draws small faces a little heavier, so look "
+                       "at them" if sd else "cartoon/anime: anime-v3 gave the cleanest line art on every owner sample")
         if p.faces_max:
             reasons.append("faces were detected: if the frames sheet shows REALISTIC drawn faces (not stylised), "
                            "choose cugan-pro instead (it kept them: identity 0.799 vs 0.687)")
-        reasons.append("when painted backgrounds or film grain matter (old SD cartoons), try janai-sd beside it with "
-                       "try_recipes; for HD sources janai-hd: both are new here and proven on short cuts only")
+        if not sd:
+            reasons.append("when painted backgrounds or film grain matter, try janai-sd beside it with try_recipes (at x2 "
+                           "or own size); for HD sources janai-hd, proven on short cuts only")
     elif p.faces_max and slow_h <= FREE_NONGAN_MAX_HOURS:
         pick = "realesrnet"
         reasons.append(f"real faces and the faithful model fits the time budget (about {slow_h:.1f} h): RealESRNet "
@@ -273,11 +277,11 @@ def model_guide(p: probe.VideoProfile, scale: float | None = None, content: str 
         if name in hours:
             m["est_hours"] = round(hours[name], 2)
         models.append(m)
-    pick, reasons = _suggest(p, anime, slow_h, fast_h)
+    pick, reasons = _suggest(p, anime, slow_h, fast_h, scale)
     other = {}
     if content == "auto":       # the probe often misreads old cartoons: give both, Claude decides from the sheet
-        other = {"suggested_if_anime": _suggest(p, True, slow_h, fast_h)[0],
-                 "suggested_if_real": _suggest(p, False, slow_h, fast_h)[0]}
+        other = {"suggested_if_anime": _suggest(p, True, slow_h, fast_h, scale)[0],
+                 "suggested_if_real": _suggest(p, False, slow_h, fast_h, scale)[0]}
     return {"signals": signals, "models": models, "suggested": pick, "why": reasons, **other,
             "how": "Choose the model yourself from these facts and the frames sheet, tell the person which and why, "
                    "and pass it as restore_video(model=...). It goes first; if the guard rejects it on the previews the "
@@ -322,7 +326,11 @@ def _plan_candidates(p: probe.VideoProfile, scale: float | None, content: str,
             cands.append(("anime cugan-pro", lambda: [video2x.AnimeSR("realcugan", "models-pro", k)]))
             if k == 2:
                 cands += _janai(h_out)
-        return why + ", general-v3 third", cands
+        why += ", general-v3 third"
+        if mlrt_install.sd_cartoon_first(p.height, k):
+            first = [c for c in _janai(h_out) if c[0] == "anime janai-sd"]
+            return f"{why}; janai-sd before them ({SD_CARTOON_WHY})", first + [c for c in cands if c[0] != "anime janai-sd"]
+        return why, cands
     h = out_h or p.height
     # measured on this GPU (RTX 5060 Ti): the faithful non-GAN models process ~433k input pixels/s
     # (RealESRNet 0.47 fps at 720p), the compact general-v3 ~7.8 fps at 720p. Ground truth on the
@@ -943,11 +951,17 @@ def run_scripted(base: Path, work: Path, group: list[tuple], index: int, log=pri
     return dst, info
 
 
-def default_models(p: probe.VideoProfile, drawn: bool) -> tuple[list[str], str]:
+SD_CARTOON_WHY = "SD cartoon at x2; personal use only, CC BY-NC-SA"
+
+
+def default_models(p: probe.VideoProfile, drawn: bool, scale: float | None = None) -> tuple[list[str], str]:
     """The order the measurements support when a recipe names no model (PLAN.md 3.7 for drawings; the person's 12
     real segments for footage: the faithful non-GAN models when their run fits, otherwise the compact one)."""
     if drawn:
-        return ["esrgan-v3", "cugan", "general-v3"], "anime-v3, then Real-CUGAN, then general-v3"
+        usual, why = ["esrgan-v3", "cugan", "general-v3"], "anime-v3, then Real-CUGAN, then general-v3"
+        if mlrt_install.sd_cartoon_first(p.height, scale):
+            return ["janai-sd", *usual], f"janai-sd ({SD_CARTOON_WHY}), then {why}"
+        return usual, why
     frames = (p.frames or round(p.duration * (p.fps or 30))) * (2 if "interlaced" in p.flags else 1)
     est_h = frames * p.width * p.height / FREE_NONGAN_PIXELS_PER_S / 3600
     if est_h <= FREE_NONGAN_MAX_HOURS:
@@ -967,7 +981,7 @@ def recipe_candidates(p: probe.VideoProfile, rcp: dict, blocks: dict) -> tuple[s
     if scale == 1:
         size_note = f"own size ({p.width}x{p.height})"
     height = out_h or p.height
-    usual, usual_why = default_models(p, drawn)
+    usual, usual_why = default_models(p, drawn, scale)
     order = list(rcp["models"]) + ([] if rcp["model_strict"] and rcp["models"] else
                                    [m for m in usual if m not in rcp["models"]])
     cands = []
