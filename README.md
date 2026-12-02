@@ -96,9 +96,9 @@ input (odd file names, rotated photos, non-Latin paths) no longer stops a run. W
     used only when named. Both are downloaded on first use from their project (3 MB, checksum pinned). **Their
     licence is CC BY-NC-SA 4.0: personal, non-commercial use.** For other uses name `esrgan-v3` with `--model`.
   - **AniSD models.** Two gentle anime models for old SD cartoons, `anisd` and `anisd-ac` (the second trained
-    for compression, halos and dot crawl). On five cuts of four owner samples they changed the picture the least
-    of all anime models (compression cleaned, lines barely firmer) and took about four times as long as
-    `janai-sd`. Named on request only; downloaded on first use (28 MB each, checksum pinned). Their licence is
+    for compression, halos and dot crawl). On 33 cuts of old SD owner cartoons they added the least detail of all
+    anime models (compression cleaned, lines barely firmer), but lost about twice as much flat-area texture as
+    `janai-sd`, changed colour no less, and took about four times as long. Named on request only; downloaded on first use (28 MB each, checksum pinned). Their licence is
     CC BY-NC 4.0: personal, non-commercial use.
   - **Comparison clips.** Every delivered video gets a short clip of a few moments with the source and the
     result playing side by side and in step, and a second file with frames made again gets one that plays those
