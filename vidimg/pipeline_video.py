@@ -193,14 +193,17 @@ MODEL_FACTS = {
                  "weak": "on SD sources it changes almost nothing (a high score there means it did little); seen on "
                          "seconds, not episodes; x2 or own size only; CC BY-NC-SA, personal use"},
     "anisd": {"for": "anime", "speed": "slow for an anime model (vs-mlrt; about four times janai-sd on SD cuts)",
-              "good": "on five cuts of four old SD owner cartoons (2026-11-28) the closest to the source of all anime "
-                      "models: colour change 1.4-2.7, added detail about 1 against 3-6 (janai-sd) and 4-9 (anime-v3); "
-                      "compression cleaned, paint kept",
-              "weak": "the mildest look: lines barely firmer, softer than janai-sd and anime-v3 (VMAF 90.6-99.9); seen on "
-                      "seconds, not episodes; x2 or own size only; CC BY-NC, personal use"},
+              "good": "on 33 cuts of 33 old SD owner series (2026-12-01) the least added detail of the anime models: "
+                      "0.8-1.9 against 2.9-7.6 (janai-sd) and 1.9-16.5 (anime-v3); compression cleaned; all passed "
+                      "the guard",
+              "weak": "the mildest look: lines barely firmer, softer than janai-sd and anime-v3 (VMAF 84.2-99.8, mean "
+                      "94.6, against 98.3 for janai-sd); loses about twice janai-sd's flat-area texture (10-12 "
+                      "points against 5-6); colour change 0.5-3.1, no smaller than janai-sd's (0.5-2.4), with a "
+                      "visible 2-5 level shift on two cuts; seen on seconds, not episodes; x2 or own size only; "
+                      "CC BY-NC, personal use"},
     "anisd-ac": {"for": "anime", "speed": "slow for an anime model (vs-mlrt; about four times janai-sd on SD cuts)",
-                 "good": "anisd trained for compression, halos and dot crawl: a little cleaner than anisd on the same "
-                         "five cuts, added detail 1.1-1.8",
+                 "good": "anisd trained for compression, halos and dot crawl: on the same 33 cuts closer to the source "
+                         "than anisd (VMAF 89.7-100, mean 97.9), added detail 0.9-3.1, still far below janai-sd",
                  "weak": "as mild as anisd and as slow; seen on seconds, not episodes; x2 or own size only; CC BY-NC, "
                          "personal use"},
     "general-v3": {"for": "both", "speed": "about 7.8 fps at 720p",
