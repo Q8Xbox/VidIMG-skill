@@ -33,6 +33,7 @@ def _chunk_env(monkeypatch, tmp_path, rendered: list):
     monkeypatch.setattr(pv, "scene_cuts", lambda b, w, log=print: [])
     monkeypatch.setattr(pv.avs, "_rate", lambda p: (Fraction(25), 0, {}))
     monkeypatch.setattr(pv, "_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(pv.media, "untimed_share", lambda p, packets=300: 0.0)
 
     def engine(src, dst, stages, encoder, **kw):
         rendered.append((dst.name, stages[0].model))
@@ -188,6 +189,78 @@ def test_chunks_are_cut_on_exact_frames(tmp_path, monkeypatch):
         assert abs(c["start"] - want) < 1e-9
         first += c["expected_frames"]
     assert first == total and len(calls) == 2                # planned on 266.9 s of video, not the 300 s container
+
+
+def test_untimed_source_is_chunked_from_a_timed_lossless_copy(tmp_path, monkeypatch):
+    """Packets without timestamps (MPEG-4 Part 2 in AVI): chunks decode a timed FFV1 copy whose first frame is at 0,
+    seek half a frame before their lead frame on it, and the copy is removed once the join passed. Audio and
+    metadata still come from the source."""
+    calls: list = []
+    base = _chunk_env(monkeypatch, tmp_path, [])
+    info = {"fps": 25.0, "duration": 300.0, "frames": 7500, "audio_streams": 0, "video_start": 0.3, "audio_start": 0.0}
+    monkeypatch.setattr(pv.media, "probe", lambda p, exact=False: dict(info if Path(p).name != "o.mkv" else {**info, "audio_streams": 0}))
+    monkeypatch.setattr(pv.media, "untimed_share", lambda p, packets=300: 0.7)
+    monkeypatch.setattr(pv.media, "count_frames", lambda p: 7500)
+    ran: list = []
+
+    def run(args, **kw):
+        ran.append(args)
+        Path(args[-1]).write_bytes(b"made")
+        return type("R", (), {"returncode": 0, "stderr": ""})()
+
+    def engine(src, dst, stages, encoder, **kw):
+        calls.append((Path(src).name, kw))
+        dst.write_bytes(b"x")
+        return AdapterResult(True, [dst])
+
+    monkeypatch.setattr(pv.subprocess, "run", run)
+    monkeypatch.setattr(pv, "run_engine", engine)
+    work, dst = tmp_path / "work", tmp_path / "out" / "o.mkv"
+    dst.parent.mkdir()
+    r = pv.run_chunked(base, dst, lambda: [_Stage("m")], "hevc10", work, log=lambda *_: None)
+    assert r.ok and r.details["timed_copy"]
+    copy_args = ran[0]
+    assert "ffv1" in copy_args and str(base) in copy_args and "settb=1/25,setpts=N" in copy_args
+    assert {name for name, _ in calls} == {"timed_source.mkv"}
+    first = 0
+    for _, kw in calls:
+        skip = int(__import__("re").search(r"start_frame=(\d+)", kw["post_vf"]).group(1))
+        lead = first - skip
+        want = 0.0 if lead == 0 else (lead - 0.5) / 25           # no 0.3 s offset: the copy starts at 0
+        assert abs(kw["start"] - want) < 1e-9
+        first += kw["expected_frames"]
+    assert first == 7500 and len(calls) >= 2
+    join = ran[-1]
+    assert str(base) in join                                      # audio and metadata from the source
+    assert not (work / "timed_source.mkv").exists() and not (work / "timed_source.json").exists()
+
+
+def test_a_timed_copy_that_loses_frames_is_not_used(tmp_path, monkeypatch):
+    base = _chunk_env(monkeypatch, tmp_path, [])
+    monkeypatch.setattr(pv.media, "untimed_share", lambda p, packets=300: 1.0)
+    monkeypatch.setattr(pv.media, "count_frames", lambda p: 7500 if Path(p) == base else 5000)
+    assert pv.timed_copy(base, tmp_path / "work", log=lambda *_: None) is None
+    assert not (tmp_path / "work" / "timed_source.mkv").exists()
+    monkeypatch.setattr(pv.media, "untimed_share", lambda p, packets=300: 0.0)
+    assert pv.timed_copy(base, tmp_path / "work", log=lambda *_: None) is None   # a timed source needs none
+
+
+def test_timing_gate_is_skipped_without_source_timestamps(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from vidimg.guard import video as gv
+
+    info = {"frames": 4, "duration": 0.16, "audio_streams": 0, "fps": 25.0, "width": 96, "height": 72, "sar": "1:1"}
+    monkeypatch.setattr(gv.media, "probe", lambda p, exact=False: dict(info))
+    monkeypatch.setattr(gv.media, "av_offset", lambda i: None)
+    monkeypatch.setattr(gv.media, "display_aspect", lambda i: None)
+    monkeypatch.setattr(gv.media, "ffprobe", lambda: "ffprobe")
+    monkeypatch.setattr(gv.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="", stderr="", returncode=0))
+    monkeypatch.setattr(gv, "_vmaf", lambda *a, **k: 95.0)
+    monkeypatch.setattr(gv, "_frames_by_index", lambda *a, **k: {})
+    monkeypatch.setattr(gv, "_frame_times", lambda p: [0.0, 864.0] if Path(p).name == "a.avi" else [0.0, 0.04])
+    monkeypatch.setattr(gv.media, "untimed_share", lambda p, packets=300: 0.9 if Path(p).name == "a.avi" else 0.0)
+    assert not [g for g in gv.verify_video(tmp_path / "a.avi", tmp_path / "b.mkv").gates if g.name == "timing"]
 
 
 def test_frame_times_that_moved_are_reported(tmp_path, monkeypatch):
