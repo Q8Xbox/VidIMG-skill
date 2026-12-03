@@ -66,6 +66,7 @@ def _stub_video(monkeypatch, frames_for):
     monkeypatch.setattr(gv.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="", stderr="", returncode=0))
     monkeypatch.setattr(gv, "_vmaf", lambda *a, **k: 95.0)
     monkeypatch.setattr(gv, "_frames_by_index", frames_for)
+    monkeypatch.setattr(gv, "_grey_frames", lambda p, spans: {})      # alignment: nothing decoded, no gate
 
 
 def test_video_guard_fails_when_no_frames_were_compared(tmp_path, monkeypatch):
