@@ -46,6 +46,20 @@ def ffprobe() -> str:
     return exe
 
 
+UNTIMED_SHARE = 0.05           # above this share of video packets without a timestamp, time-based seeks are unreliable
+
+
+def untimed_share(path: Path, packets: int = 300) -> float:
+    """Share of the first video packets that carry no presentation time (0 = all timed). MPEG-4 Part 2 in AVI has
+    none on most packets; in the packed-bitstream form a third are 6-byte placeholders as well, and a seek by time
+    into such a file landed one frame late (Sample06: one frame lost at a chunk join, everything after it shifted)."""
+    out = subprocess.run([ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+                          "-read_intervals", f"%+#{packets}", "-of", "csv=p=0", str(path)], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", timeout=120, stdin=subprocess.DEVNULL).stdout.split()
+    vals = [x.split(",")[0] for x in out]
+    return sum(1 for v in vals if v in ("N/A", "")) / len(vals) if vals else 0.0
+
+
 def count_frames(path: Path) -> int | None:
     """Exact video frame count by counting packets (demux only, no decode: seconds even for long files)."""
     r = subprocess.run([ffprobe(), "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",

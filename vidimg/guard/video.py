@@ -290,8 +290,10 @@ def verify_video(src: Path, dst: Path, *, samples: int | None = None, vmaf_secon
                           f"video-audio start offset {ob:+.3f} s vs source {oa:+.3f} s"))
     # timing: frame i must be shown when the source showed it. A variable-rate source (phone clips) written at a
     # constant rate keeps its frame count, duration and start, so nothing above notices, while picture and sound
-    # drift apart in the middle. Advisory: the limit is not calibrated on footage
-    if not interpolated and src_vf is None and src_rate == 1.0:
+    # drift apart in the middle. Advisory: the limit is not calibrated on footage. Skipped when the source's packets
+    # carry no timestamps (MPEG-4 Part 2 in AVI): there is nothing to compare, and the few stamped packets read as a
+    # drift of 864 s on a correct 20-minute result (Sample06)
+    if not interpolated and src_vf is None and src_rate == 1.0 and media.untimed_share(src) <= media.UNTIMED_SHARE:
         ta, tb = _frame_times(src), _frame_times(dst)
         m = min(len(ta), len(tb))
         if m >= 2:

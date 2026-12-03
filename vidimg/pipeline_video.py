@@ -422,6 +422,46 @@ def scene_cuts(video: Path, work: Path, log=print) -> list[float]:
     return cuts
 
 
+def timed_copy(base: Path, work: Path, log=print) -> Path | None:
+    """A lossless (FFV1, every frame a keyframe) video-only copy of `base` with a timestamp on every frame, for chunk
+    seeks on a source whose packets mostly carry none (MPEG-4 Part 2 in AVI). None when the source is timed.
+    A stream copy into a timed container is not enough: on the packed-bitstream form it lost a third of the frames
+    on decode. The FFV1 copy decodes to the same frames bit for bit (Sample06: 30,571 frames, 3.2 GB, 21 s) and a seek
+    half a frame before frame k lands on frame k. The stamps are whole frame counts in a 1/rate time base: computed as
+    N/25/TB in floating point, some fell just short (1082.52 written twice, 1082.60 missing) and the last chunk's
+    seek landed one frame late again. Reused on resume while the source is unchanged."""
+    if media.untimed_share(base) <= media.UNTIMED_SHARE:
+        return None
+    out, marker = work / "timed_source.mkv", work / "timed_source.json"
+    made_from = {**source_id(base), "stamps": "frame-count"}     # copies with float-computed stamps are made again
+    if out.exists() and marker.exists():
+        try:
+            if json.loads(marker.read_text(encoding="utf-8")) == made_from:
+                return out
+        except ValueError:
+            pass
+    rate = avs._rate(base)[0]
+    if not rate:
+        return None
+    log("   source packets carry no timestamps: writing a lossless timed copy for exact chunk seeks")
+    work.mkdir(parents=True, exist_ok=True)
+    marker.unlink(missing_ok=True)
+    cp = subprocess.run([_ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(base), "-map", "0:v:0",
+                         "-fps_mode", "passthrough", "-vf", f"settb={rate.denominator}/{rate.numerator},setpts=N",
+                         "-c:v", "ffv1", "-level", "3", "-g", "1", "-slices", "16", "-an", "-sn", str(out)],
+                        capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+    want, got = media.count_frames(base), media.count_frames(out) if out.exists() else None
+    if cp.returncode != 0 or not got or got != want:
+        out.unlink(missing_ok=True)
+        log(f"   timed copy failed ({got} of {want} frames): chunks seek the source as it is")
+        return None
+    side = media.colour_sidecar(base)
+    if side.exists():                                  # the colour a stage reads the source with must not change
+        shutil.copyfile(side, media.colour_sidecar(out))
+    marker.write_text(json.dumps(made_from), encoding="utf-8")
+    return out
+
+
 def run_chunked(base: Path, dst: Path, stages_fn: Callable[[], list], encoder: str, work: Path, *,
                 on_progress: Callable[[int, int], None] | None = None, log=print) -> AdapterResult:
     """Render `base` in chunks with context frames on both sides (trimmed exactly), skip chunks already
@@ -435,13 +475,19 @@ def run_chunked(base: Path, dst: Path, stages_fn: Callable[[], list], encoder: s
     dur = n_frames / fps if n_frames and fps else info["duration"]
     # where the video's first frame sits on the file's clock (it may start after the audio): seeks are on that clock
     v0 = max(0.0, (info.get("video_start") or 0.0) - min(info.get("video_start") or 0.0, info.get("audio_start") or 0.0))
+    # a source without packet timestamps is decoded from a timed lossless copy (video only, first frame at 0):
+    # time seeks into it land on the frame asked for. Audio, metadata and the clock still come from `base`
+    timed = timed_copy(base, work, log)
+    decode_from = timed or base
+    if timed:
+        v0 = 0.0
     cdir = work / "chunks"
     cdir.mkdir(parents=True, exist_ok=True)
     # chunks are reused only when the same input, model, scale and encoder made them: a rerun with another model
     # used to join old and new chunks into one file. Chunks from before this check carry no fingerprint and are
     # trusted as they are
     made_by = fingerprint(base.name, base.stat().st_size, [getattr(s, "describe", lambda s=s: repr(s))() for s in stages_fn()],
-                          encoder, CHUNK_SECONDS, CHUNK_CONTEXT_SECONDS)
+                          encoder, CHUNK_SECONDS, CHUNK_CONTEXT_SECONDS, *(["timed"] if timed else []))
     fp_file = cdir / "fingerprint.json"
     stored = json.loads(fp_file.read_text(encoding="utf-8")) if fp_file.exists() else None
     if stored is not None and stored != made_by:
@@ -495,7 +541,7 @@ def run_chunked(base: Path, dst: Path, stages_fn: Callable[[], list], encoder: s
             if on_progress:
                 on_progress(base_n + max(0, n - skip), total)
 
-        r = run_engine(base, part, stages_fn(), encoder, start=seek, duration=span,
+        r = run_engine(decode_from, part, stages_fn(), encoder, start=seek, duration=span,
                          audio=False, post_vf=trim, expected_frames=frames_want, on_progress=prog)
         if not r.ok:
             return AdapterResult(False, error=f"chunk {i + 1}/{len(plan)}: {r.error}", run=r.run)
@@ -521,6 +567,11 @@ def run_chunked(base: Path, dst: Path, stages_fn: Callable[[], list], encoder: s
         return AdapterResult(False, [dst], error=f"joined frame count {out['frames']} != {total}", details=details)
     if info["audio_streams"] and not out["audio_streams"]:
         return AdapterResult(False, [dst], error="audio stream was lost in the join", details=details)
+    if timed:
+        details["timed_copy"] = True
+        timed.unlink(missing_ok=True)                  # 3 GB per 20 minutes of SD: kept only while chunks may resume
+        media.colour_sidecar(timed).unlink(missing_ok=True)
+        (work / "timed_source.json").unlink(missing_ok=True)
     return AdapterResult(True, [dst], details=details)
 
 
