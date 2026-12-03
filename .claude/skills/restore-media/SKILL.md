@@ -199,6 +199,7 @@ once with the analysis' own decisions) and `python "${CLAUDE_PLUGIN_ROOT}/vidimg
 | texture | Warning when much more of the area between the lines turned flat than in a plain upscale (over-smoothing, "denoised to death") |
 | frames, duration, audio | Video structure identical |
 | av_sync | Video/audio start offset unchanged (lip sync) |
+| alignment | Every output frame is still the source frame with the same number (a frame lost or repeated, e.g. at a chunk join, fails it) |
 | aspect | On-screen shape unchanged (pixel aspect kept: a PAL 720x576 at 16:15 must stay 4:3, not 5:4) |
 | colour_tag | A result without a colour tag is read by players with the same colour matrix as the source (checked only when its new size changes how it is read) |
 | flicker | Added temporal flicker ≤ 0.02 |

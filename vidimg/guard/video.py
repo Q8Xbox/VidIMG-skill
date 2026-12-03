@@ -213,6 +213,77 @@ TIMING_MIN_S = 0.04             # a frame may be shown this much earlier or late
 TIMING_FRAMES = 1.5             # ... or this many frame durations, whichever is larger
 
 
+ALIGN_WINDOW = 48               # frames per alignment window
+ALIGN_EVENLY = 8                # evenly spaced windows besides the joins and the end
+ALIGN_MARGIN_DB = 1.0           # a neighbour offset must win by this much to count as a slip
+ALIGN_SIZE = (160, 120)         # both videos are compared as small grey frames: the shape and scale do not matter
+
+
+def _grey_frames(path: Path, spans: list[tuple[int, int]]) -> dict[int, np.ndarray]:
+    """Small grey frames by decode index for the frames in [a, b) of each span, in one decode pass."""
+    expr = "+".join(f"between(n\\,{a}\\,{b - 1})" for a, b in spans)
+    w, h = ALIGN_SIZE
+    out = subprocess.run([_ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path), "-map", "0:v:0",
+                          "-vf", f"select='{expr}',scale={w}:{h}:flags=area,format=gray", "-fps_mode", "passthrough",
+                          "-f", "rawvideo", "-"], capture_output=True, stdin=subprocess.DEVNULL, timeout=7200).stdout
+    if not isinstance(out, (bytes, bytearray)) or not out:
+        return {}
+    frames = np.frombuffer(out, np.uint8)[: len(out) // (w * h) * w * h].reshape(-1, h, w).astype(np.float32)
+    wanted = sorted({i for a, b in spans for i in range(a, b)})
+    return dict(zip(wanted, frames))
+
+
+def alignment_windows(n: int, joins: list[int] | None = None) -> list[int]:
+    """First frames of the windows judged: both sides of every chunk join, evenly spaced ones and the end."""
+    w = ALIGN_WINDOW
+    starts = {max(1, min(n - w - 1, j + d)) for j in (joins or []) for d in (-w, 0)}
+    starts |= {max(1, min(n - w - 1, int(n * (i + 0.5) / ALIGN_EVENLY))) for i in range(ALIGN_EVENLY)}
+    starts.add(max(1, n - w - 1))
+    return sorted(s for s in starts if s + w < n)
+
+
+def window_offsets(fa: dict[int, np.ndarray], fb: dict[int, np.ndarray], start: int) -> dict[int, float] | None:
+    """Mean PSNR of output frames start..start+W against source frames shifted by -1, 0 and +1."""
+    def psnr(x, y):
+        return float(10 * np.log10(255 ** 2 / max(float(np.mean((x - y) ** 2)), 1e-6)))
+    out = {}
+    for d in (-1, 0, 1):
+        vals = [psnr(fb[i], fa[i + d]) for i in range(start, start + ALIGN_WINDOW) if i in fb and i + d in fa]
+        if len(vals) < ALIGN_WINDOW // 2:
+            return None
+        out[d] = float(np.mean(vals))
+    return out
+
+
+def alignment_gate(src: Path, dst: Path, n: int, joins: list[int] | None = None) -> Gate | None:
+    """Output frame i must be source frame i all through the video. A frame lost at a chunk join shifts everything
+    after it by one: frame count (tolerance 2), duration and the sampled frames all let such a result through
+    (owner sample, 2026-12-03: the last 2.5 minutes of an episode one frame late, delivered). Each window is compared
+    with the source at offsets -1, 0 and +1; a neighbour that wins by ALIGN_MARGIN_DB is a slip. Still windows,
+    where all three read the same, decide nothing."""
+    starts = alignment_windows(n, joins)
+    if not starts:
+        return None
+    fa = _grey_frames(src, [(s - 1, s + ALIGN_WINDOW + 1) for s in starts])
+    fb = _grey_frames(dst, [(s, s + ALIGN_WINDOW) for s in starts])
+    worst, judged, first = None, 0, None
+    for s in starts:
+        m = window_offsets(fa, fb, s)
+        if m is None:
+            continue
+        judged += 1
+        lead = max(m[-1], m[1]) - m[0]
+        worst = lead if worst is None else max(worst, lead)
+        if first is None and lead > ALIGN_MARGIN_DB:
+            first = (s, -1 if m[-1] > m[1] else 1, lead)
+    if not judged:
+        return None
+    where = (f"; first seen in the window at frame {first[0]}: the output matches source frame i{first[1]:+d} better "
+             f"than frame i (by {first[2]:.1f} dB), a frame lost or repeated before it") if first else         "; every window matches the source best at offset 0"
+    return Gate("alignment", "fail" if first else "pass", round(worst, 2), ALIGN_MARGIN_DB,
+                f"{judged} windows of {ALIGN_WINDOW} frames" + (f" ({len(joins)} chunk joins)" if joins else "") + where)
+
+
 def _frame_times(path: Path) -> list[float]:
     """Presentation time of every video frame, in display order (packets only: nothing is decoded)."""
     out = subprocess.run([media.ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
@@ -235,8 +306,9 @@ def plan_samples(duration: float) -> int:
 def verify_video(src: Path, dst: Path, *, samples: int | None = None, vmaf_seconds: float = 20.0,
                  interpolated: bool = False, reference_vmaf: float | None = None,
                  src_vf: str | None = None, src_rate: float = 1.0, drawn_faces: bool = False,
-                 also: list[int] | None = None) -> GuardReport:
-    """also: frame numbers judged in addition to the evenly spaced ones (one of every kind of scene, when a
+                 also: list[int] | None = None, joins: list[int] | None = None) -> GuardReport:
+    """joins: first frames of the chunks after the first (a chunked run); the alignment gate looks at both sides.
+    also: frame numbers judged in addition to the evenly spaced ones (one of every kind of scene, when a
     recipe treats the kinds differently: an evenly spaced sample can miss a kind that holds 3 % of the video).
     reference_vmaf: VMAF of the reference candidate's output on the same clip (from a previous
     verify_video call); when given, this output may score at most vmaf_drop_max below it.
@@ -302,6 +374,11 @@ def verify_video(src: Path, dst: Path, *, samples: int | None = None, vmaf_secon
             gates.append(Gate("timing", "pass" if drift <= limit else "warn", round(drift, 3), round(limit, 3),
                               f"largest difference between a frame's time in the output and in the source: {drift:.3f} s"
                               + ("" if drift <= limit else " (variable frame rate written as constant? sound drifts)")))
+    # alignment: frame i must stay frame i (a frame lost at a chunk join shifted the rest of an episode by one)
+    if not interpolated and src_vf is None and src_rate == 1.0:
+        g = alignment_gate(src, dst, min(a["frames"], b["frames"]), joins)
+        if g is not None:
+            gates.append(g)
     # geometry: the picture must keep its on-screen shape (storage size x pixel aspect). A lost pixel aspect
     # squeezed every face by 6.7 % on PAL 16:15 sources and nothing else noticed (frames are compared resized)
     da, db = media.display_aspect(a), media.display_aspect(b)
