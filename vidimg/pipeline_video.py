@@ -561,7 +561,8 @@ def run_chunked(base: Path, dst: Path, stages_fn: Callable[[], list], encoder: s
     sync = media.fix_av_offset(base, dst)
     aspect = media.fix_aspect(base, dst)
     out = media.probe(dst)
-    details = {"chunks": len(plan), "boundaries_on_cuts": on_cut, "expected_frames": total, "output": out,
+    joins = [frame_at(st) for st, _ in plan[1:] if 0 < frame_at(st) < total]
+    details = {"chunks": len(plan), "joins": joins, "boundaries_on_cuts": on_cut, "expected_frames": total, "output": out,
                "av_sync": sync, "aspect": aspect}
     if abs(out["frames"] - total) > max(2, total * 0.002):
         return AdapterResult(False, [dst], error=f"joined frame count {out['frames']} != {total}", details=details)
@@ -1903,9 +1904,11 @@ def _full_run(src: Path, out_dir: Path, work: Path, base: Path, prof: probe.Vide
     log(f"   full run with {rec.chosen} -> {dst.name}" + (f" (then source texture returned, strength {strength:g})"
                                                          if strength > 0 else ""))
     t0 = time.time()
+    joins = None
     if prof.duration > LONG_VIDEO_SECONDS and not any(isinstance(s, video2x.AnimeSR) for s in make()):
         log(f"   long video ({prof.duration / 60:.0f} min): {len(chunk_plan(prof.duration))} resumable chunks")
         r = run_chunked(base, model_out, chosen[1], model_enc, work, on_progress=on_progress, log=log)
+        joins = (r.details or {}).get("joins")
     else:
         r = run_engine(base, model_out, chosen[1](), model_enc, on_progress=on_progress)
     rec.timings["model"] = round(time.time() - t0, 1)
@@ -1957,7 +1960,7 @@ def _full_run(src: Path, out_dir: Path, work: Path, base: Path, prof: probe.Vide
                              f"({', '.join(k['id'] + ' ' + k['name'] for k in found.kinds)})")
         except Exception:  # noqa: BLE001  (the evenly spaced frames are still judged)
             also = None
-    final = verify_video(base, dst, reference_vmaf=None, src_vf=ref_vf, drawn_faces=drawn, also=also)
+    final = verify_video(base, dst, reference_vmaf=None, src_vf=ref_vf, drawn_faces=drawn, also=also, joins=joins)
     rec.timings["check"] = round(time.time() - t0, 1)
     try:                                                    # what the stages worked on, for the next estimate
         made, fed = media.probe(dst, exact=True), media.probe(base)
