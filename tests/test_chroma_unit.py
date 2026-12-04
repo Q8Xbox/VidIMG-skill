@@ -82,6 +82,20 @@ def test_decision_and_correction():
     assert _stats((2.0, 2.0), (2.0, 2.0)).correction(horizontal_only=True) == {"u": [-2.0, 0.0], "v": [-2.0, 0.0]}
 
 
+def test_weak_matches_and_repeated_pictures_are_not_evidence():
+    # a frame whose edges line up nowhere (low correlation peak) gives no reading
+    good = [chroma.measure_frame(*_frame(dx=3, seed=s)) for s in range(1, 7)]
+    assert all(r["peak"] >= chroma.PEAK_MIN for r in good)
+    weak = dict(good[0], u=(-6.0, 5.0), v=(-6.0, 5.0), peak=0.1, thumb=good[0]["thumb"] + 77)
+    st = chroma.summarize(good + [weak] * 5)
+    assert st.frames == 6 and abs(st.u[0] - 3) < 0.4
+    # one still picture measured twelve times is one reading: no "agreement" from repeats
+    still = [chroma.measure_frame(*_frame(dx=3, seed=1)) for _ in range(12)]
+    st = chroma.summarize(still)
+    assert st.frames == 1 and not st.is_shifted
+    assert chroma.summarize(good).is_shifted                  # six different pictures that agree: shifted
+
+
 def test_stage_in_both_engines():
     cs = avs.ChromaShift(u_dx=-1.75, u_dy=0.0, v_dx=-1.5, v_dy=-4.0)
     text = "\n".join(cs.lines())

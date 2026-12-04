@@ -114,3 +114,21 @@ def test_alignment_offset_detects_shift_and_skips_still_scenes():
     assert series.decisive_offset(a, _moving(start=-2)) == 2         # result runs two frames behind
     still = [a[0].copy() for _ in range(20)]
     assert series.decisive_offset(still, still) is None              # identical frames cannot decide
+
+
+def test_typescript_files_are_not_taken_for_videos_or_a_series(tmp_path):
+    from vidimg import auto, media
+    sync = bytes([0x47]) + b"\0" * 187
+    (tmp_path / "Show - 01.ts").write_bytes(sync * 4)                   # a transport stream
+    (tmp_path / "Show - 02.m2ts").write_bytes((b"\0" * 4 + sync) * 4)     # time code before every packet
+    code = tmp_path / "locales"
+    code.mkdir()
+    for n in ("af-NA", "af", "agq", "ar-001", "en-150", "es-419"):
+        (code / f"{n}.d.ts").write_text("export default [];\n", encoding="utf-8")
+    (code / "index.mts").write_text("export {};\n", encoding="utf-8")
+    assert media.is_video_file(tmp_path / "Show - 01.ts") and media.is_video_file(tmp_path / "Show - 02.m2ts")
+    assert not media.is_video_file(code / "af-NA.d.ts") and not media.is_video_file(code / "index.mts")
+    assert series.find_episodes(code)[0] == []
+    found = auto.scan([tmp_path])
+    assert found["series"] == [] and sorted(p.name for p in found["videos"]) == ["Show - 01.ts", "Show - 02.m2ts"]
+    assert found["ignored"] == 7

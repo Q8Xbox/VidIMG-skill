@@ -75,6 +75,27 @@ def count_frames(path: Path) -> int | None:
 IMAGE_EXT = frozenset({".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp"})
 VIDEO_EXT = frozenset({".mp4", ".mkv", ".mov", ".avi", ".m4v", ".mpg", ".mpeg", ".wmv", ".ts", ".mts", ".m2ts", ".3gp",
                        ".webm", ".vob"})
+TS_PACKET = 188                 # MPEG transport stream packet; .m2ts/.mts put a 4-byte time code before each one
+
+
+def is_video_file(path: Path) -> bool:
+    """A file with a video extension that holds a video. `.ts` is also TypeScript: a folder of source code (an
+    web project's `locales/af-NA.d.ts`, `af.d.ts`, ...) was taken for videos and even grouped into a "series"
+    by the numbers in the names (owner drives, 2026-12-04). A transport stream starts with the sync byte 0x47 every
+    188 bytes (192 with the time code); other extensions are trusted as before."""
+    path = Path(path)
+    ext = path.suffix.lower()
+    if ext not in VIDEO_EXT:
+        return False
+    if ext not in (".ts", ".mts", ".m2ts"):
+        return True
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(3 * (TS_PACKET + 4))
+    except OSError:
+        return False
+    return any(len(head) > lead + 2 * step and all(head[lead + k * step] == 0x47 for k in range(3))
+               for lead, step in ((0, TS_PACKET), (4, TS_PACKET + 4)))
 
 
 def concat_line(path: Path) -> str:
