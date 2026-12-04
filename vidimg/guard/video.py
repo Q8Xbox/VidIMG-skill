@@ -51,11 +51,28 @@ def _ffmpeg() -> str:
     return media.ffmpeg()
 
 
+def _reading_matrix(path: Path) -> str | None:
+    """The matrix a player reads `path` with (its tag, a sidecar's, else by height). ffmpeg's own default reads an
+    untagged stream as BT.601 at any size, while the model reads an untagged HD source as BT.709 and tags its result
+    so: the guard then compared a correct result with a wrongly read source (3.6 levels on average, up to 33 on
+    saturated bars, 1440x1080, 2026-12-04; review finding 27). None when the file cannot be probed."""
+    try:
+        info = media.probe(path)
+    except Exception:  # noqa: BLE001
+        return None
+    if not info.get("height"):
+        return None
+    return media.matrix_of(media.colour_space(path, info), info["height"])
+
+
 def _frames_by_index(path: Path, indices: list[int], folder: Path, tag: str, pre_vf: str | None = None,
                      post_vf: str | None = None) -> dict[int, Path]:
     """Extract exact frames by decode index in one pass (timestamp seeking misaligns source and
     output, and image2 output duplicates frames of VFR files unless passthrough is used)."""
     expr = "+".join(f"eq(n\\,{i})" for i in sorted(set(indices)))
+    if post_vf is None and "extractplanes" not in (pre_vf or ""):
+        m = _reading_matrix(path)
+        post_vf = f"scale=in_color_matrix={m}" if m else None       # PNG depth left to ffmpeg, as before
     pattern = folder / f"{tag}_%04d.png"
     media.run_quiet([_ffmpeg(), "-hide_banner", "-loglevel", "error", "-i", str(path), "-vf", (f"{pre_vf}," if pre_vf else "") + f"select='{expr}'"
                      + (f",{post_vf}" if post_vf else ""),
