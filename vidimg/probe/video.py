@@ -69,27 +69,48 @@ def _system_ffmpeg() -> str:
     return media.ffmpeg()
 
 
-def _filter_log(src: Path, vf: str, seconds: float) -> str:
+def _filter_log(src: Path, vf: str, seconds: float, start: float | None = None) -> str:
     out = subprocess.run(
-        [_system_ffmpeg(), "-hide_banner", "-nostats", "-t", f"{seconds:g}", "-i", str(src), "-vf", vf,
+        [_system_ffmpeg(), "-hide_banner", "-nostats", *(["-ss", f"{start:.3f}"] if start else []),
+         "-t", f"{seconds:g}", "-i", str(src), "-vf", vf,
          "-an", "-f", "null", "-"],
         capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=900, errors="replace",
     )
     return out.stderr
 
 
-def _idet(src: Path, seconds: float) -> tuple[float, str | None, float]:
-    log = _filter_log(src, "idet", seconds)
+def idet_windows(seconds: float, duration: float | None) -> list[tuple[float | None, float]]:
+    """(start, length) of the stretches idet reads: the whole budget from the start for a short file; for a long one
+    the same budget in IDET_WINDOWS stretches spread over the file. The first minute alone is often opening titles
+    made apart from the show (review tier 3: an interlaced show behind progressive titles, or the reverse, got the
+    titles' field handling for the whole episode)."""
+    if not duration or duration <= seconds * 1.5:
+        return [(None, seconds)]
+    w = seconds / IDET_WINDOWS
+    return [(round(max(0.0, duration * (i + 0.5) / IDET_WINDOWS - w / 2), 3), w) for i in range(IDET_WINDOWS)]
+
+
+def _idet_counts(log: str) -> tuple[tuple[int, int, int], tuple[int, int, int]] | None:
+    """((repeated neither, top, bottom), (multi-frame tff, bff, progressive)) of one idet run, None without a summary.
+    ffmpeg prints a summary for an initial empty graph first: the last one counts."""
     rep = re.findall(r"Repeated Fields: Neither:\s*(\d+)\s*Top:\s*(\d+)\s*Bottom:\s*(\d+)", log)
-    repeated = 0.0
-    if rep:
-        nei, top, bot = map(int, rep[-1])
-        repeated = round((top + bot) / max(1, nei + top + bot), 3)
-    # ffmpeg prints a summary for an initial empty graph first: use the last one
     found = re.findall(r"Multi frame detection: TFF:\s*(\d+)\s*BFF:\s*(\d+)\s*Progressive:\s*(\d+)", log)
     if not found:
+        return None
+    return (tuple(map(int, rep[-1])) if rep else (0, 0, 0)), tuple(map(int, found[-1]))
+
+
+def _idet(src: Path, seconds: float, duration: float | None = None) -> tuple[float, str | None, float]:
+    nei = top = bot = tff = bff = prog = 0
+    for start, length in idet_windows(seconds, duration):
+        got = _idet_counts(_filter_log(src, "idet", length, start) if start is not None
+                           else _filter_log(src, "idet", length))
+        if got:
+            (a, b, c), (x, y, z) = got
+            nei, top, bot, tff, bff, prog = nei + a, top + b, bot + c, tff + x, bff + y, prog + z
+    repeated = round((top + bot) / max(1, nei + top + bot), 3) if nei + top + bot else 0.0
+    if tff + bff + prog == 0:
         return 0.0, None, repeated
-    tff, bff, prog = map(int, found[-1])
     if tff + bff + prog < IDET_MIN_FRAMES:
         # a handful of frames (a one-second clip): 3 "interlaced" of 4 sent it through a deinterlacer
         return 0.0, None, repeated
@@ -137,6 +158,7 @@ def _anime(frames: list[np.ndarray]) -> float:
 
 
 IDET_MIN_FRAMES = 12            # fewer judged frames than this say nothing about the field structure
+IDET_WINDOWS = 6                # stretches the idet budget is spread over in a long file
 
 
 def analyze(path: Path, *, sample_seconds: float = 60.0) -> VideoProfile:
@@ -149,7 +171,7 @@ def analyze(path: Path, *, sample_seconds: float = 60.0) -> VideoProfile:
         bitrate = round(int(fmt.stdout.strip()) / 1000, 1)
     except ValueError:
         bitrate = None
-    inter, order, repeated = _idet(path, span)
+    inter, order, repeated = _idet(path, span, info["duration"])
     try:       # blended fields from a standards conversion: only sRestore fixes them (probe/blend.py)
         bl = blend_probe.analyze(path, interlaced=inter >= 0.3, field_order=order).to_dict()
     except Exception as e:  # noqa: BLE001  (an analysis aid; never fail the whole profile on it)
@@ -173,7 +195,9 @@ def analyze(path: Path, *, sample_seconds: float = 60.0) -> VideoProfile:
     except Exception as e:  # noqa: BLE001  (an analysis aid; never fail the whole profile on it)
         bd = bd or {"error": f"{type(e).__name__}: {e}"}
     cb: dict = {}
-    if inter < 0.3:        # a progressive file may still hold interlaced stretches (probe/combing.py)
+    # a progressive file may still hold interlaced stretches (probe/combing.py). Up to the "interlaced" line, not
+    # 0.3: read across the file, interlaced titles before a progressive show score their share (0.34 measured)
+    if inter < 0.5 and not (inter >= 0.3 and repeated >= 0.2):     # not already handled as interlace or telecine
         try:
             cb = combing_probe.analyze(path).to_dict()
         except Exception as e:  # noqa: BLE001  (an analysis aid; never fail the whole profile on it)

@@ -55,6 +55,24 @@ def test_a_handful_of_frames_is_not_called_interlaced(monkeypatch):
     assert pvid._idet(Path("x.mp4"), 5.0)[:2] == (0.75, "tff")
 
 
+def test_a_long_file_is_judged_across_its_length_not_by_its_first_minute(monkeypatch):
+    assert pvid.idet_windows(60.0, 50.0) == [(None, 60.0)]                     # short: the whole file, as before
+    assert pvid.idet_windows(60.0, 85.0) == [(None, 60.0)]
+    wins = pvid.idet_windows(60.0, 1200.0)
+    assert len(wins) == pvid.IDET_WINDOWS and all(w == 10.0 for _, w in wins)
+    assert wins[0][0] == 95.0 and wins[-1][0] == 1095.0                         # spread over the file, inside it
+
+    def log(src, vf, seconds, start=None):
+        tff = 300 if start is None or start < 200 else 0                       # interlaced titles only
+        return (f"Repeated Fields: Neither: 300 Top: 0 Bottom: 0\n"
+                f"Multi frame detection: TFF: {tff} BFF: 0 Progressive: {300 - tff}")
+
+    monkeypatch.setattr(pvid, "_filter_log", log)
+    assert pvid._idet(Path("x.mkv"), 60.0)[:2] == (1.0, "tff")                  # the first minute alone: titles
+    inter, order, _ = pvid._idet(Path("x.mkv"), 60.0, 1200.0)
+    assert (inter, order) == (round(1 / 6, 3), "progressive")                  # the show is what counts
+
+
 def test_every_entry_point_uses_one_list_of_media_types():
     from vidimg import mcp_server
 
