@@ -38,6 +38,7 @@ from . import cases, cleanup, config, library, statefile
 from . import recipe as recipe_mod
 from .adapters import OUTPUT_MARKER, mark_output
 
+from . import media
 from .media import IMAGE_EXT, VIDEO_EXT  # noqa: E402  (one list for every entry point)
 SERIES_MIN = 3                 # numbered episodes in one folder that make it a series
 SHEETS_PER_PAGE = 6            # video frame sheets per contact sheet
@@ -97,7 +98,7 @@ def scan(paths: list[Path]) -> dict:
             continue
         seen.add(key)
         ext = f.suffix.lower()
-        if _is_output(f) or ext not in IMAGE_EXT | VIDEO_EXT:
+        if _is_output(f) or ext not in IMAGE_EXT | VIDEO_EXT or (ext in VIDEO_EXT and not media.is_video_file(f)):
             ignored += 1
         elif ext in IMAGE_EXT:
             photos.append(f)

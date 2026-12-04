@@ -29,7 +29,7 @@ from typing import Callable
 
 import numpy as np
 
-from .media import VIDEO_EXT  # noqa: E402  (one list for every entry point)
+from .media import VIDEO_EXT, is_video_file  # noqa: E402  (one list for every entry point)
 
 _PATTERNS = (
     r"[Ss]\d{1,2}\s*[Ee](\d{1,3})(?!\d)",                              # S01E05
@@ -72,7 +72,7 @@ def find_episodes(src_dir: Path, wanted: set[int] | None = None) -> tuple[list[t
     found: dict[int, Path] = {}
     notes: list[str] = []
     for f in sorted(Path(src_dir).iterdir()):
-        if not f.is_file() or f.suffix.lower() not in VIDEO_EXT:
+        if not f.is_file() or not is_video_file(f):
             continue
         n = episode_number(f.name)
         if n is None:

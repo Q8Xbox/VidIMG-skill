@@ -41,6 +41,12 @@ MORE_MAX_HEIGHT = 576       # ... on standard-definition sources (a one-plane sh
 MORE_FRAMES = 4             # a displaced component whose frames nearly agree is measured again on this many times
                             # the frames before it is given up (owner sample, 2026-11-21: a 2.2 px sideways shift
                             # of Cr read MAD 0.57 on 12 frames, 0.48 on 48; the limit is 0.5)
+PEAK_MIN = 0.2              # correlation peak (Cb, Cr averaged) a frame's reading needs to count: below it the
+                            # edges did not line up anywhere (91 owner files, 1,031 frames: 5th percentile 0.34;
+                            # the few under 0.2 read 0.09-0.17 and pulled Sample04's Cr off its 2.2 px)
+SAME_PICTURE_DB = 30.0      # PSNR of 32x24 luma thumbnails above which two frames show one picture: a still or
+                            # single-scene clip repeats one measurement, which is no agreement (review tier 3; all
+                            # 91 owner episodes kept 12 of 12 pictures at this level)
 
 
 @dataclass
@@ -167,7 +173,28 @@ def measure_frame(y: np.ndarray, u: np.ndarray, v: np.ndarray) -> dict | None:
         return None
     ux, uy, up = displacement(ey, eu)
     vx, vy, vp = displacement(ey, ev)
-    return {"u": (2 * ux, 2 * uy), "v": (2 * vx, 2 * vy), "peak": (up + vp) / 2}
+    thumb = cv2.resize(y, (32, 24), interpolation=cv2.INTER_AREA).astype(np.float32)
+    return {"u": (2 * ux, 2 * uy), "v": (2 * vx, 2 * vy), "peak": (up + vp) / 2, "thumb": thumb}
+
+
+def _same_picture(a, b) -> bool:
+    if a is None or b is None:
+        return False
+    mse = float(np.mean((np.asarray(a, np.float32) - np.asarray(b, np.float32)) ** 2))
+    return mse == 0 or 10 * np.log10(255.0 ** 2 / mse) >= SAME_PICTURE_DB
+
+
+def usable(results: list[dict | None]) -> list[dict]:
+    """The readings that are evidence: a clear correlation peak, and one per picture (a frame showing the same
+    picture as an earlier one adds a copy of its reading, not a second opinion)."""
+    kept: list[dict] = []
+    for x in results:
+        if not x or x.get("peak", 1.0) < PEAK_MIN:
+            continue
+        if any(_same_picture(x.get("thumb"), k.get("thumb")) for k in kept):
+            continue
+        kept.append(x)
+    return kept
 
 
 def read_yuv(src: Path, times: list[float]) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
@@ -190,7 +217,7 @@ def read_yuv(src: Path, times: list[float]) -> list[tuple[np.ndarray, np.ndarray
 
 
 def summarize(results: list[dict]) -> ChromaShift:
-    r = [x for x in results if x]
+    r = usable(results)
     if not r:
         return ChromaShift()
     arr = {k: np.array([x[k] for x in r]) for k in ("u", "v")}
